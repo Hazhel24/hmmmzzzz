@@ -1,0 +1,2011 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>For u :3</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #040203;
+        overflow: hidden;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      canvas {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <script>
+      // ===================== EDIT DI SINI =====================
+      const MESSAGE = "For u sayang :3 n lov u sooo much ♡ ";
+      const USERNAME = "kzrisna.dev :3";
+      const ROSE_DEEP = [96, 0, 20],
+        ROSE_RED = [238, 10, 44],
+        ROSE_RIM = [255, 96, 128];
+      const GAIN = 1.12; // kecerahan keseluruhan (naikkan kalau terlalu gelap)
+      const PETALS = 34; // jumlah kelopak jatuh (otomatis bertambah di layar lebar)
+      const AUTO_BURST = true; // mawar berdenyut + kelopak meledak otomatis
+      const SATELLITES = false; // DIMATIKAN: mawar tambahan + daun hijau
+      const HINT = "tap bunganya ♡";
+      // =========================================================
+
+      let CW = 6,
+        CH = 8,
+        COLS = 1,
+        ROWS = 1,
+        PW = 1,
+        PH = 1,
+        N = 1,
+        SC = 1,
+        CELLA = 1;
+      // area terlihat (world): VX = setengah lebar, VY = setengah tinggi
+      let VX = 0.5,
+        VY = 0.889,
+        YO = 0,
+        YTOP = 0.889,
+        YBOT = -0.889,
+        satOff = false;
+      const HALF = 1920 / 1080 / 2,
+        TAU = Math.PI * 2,
+        INTRO = 9,
+        LOOP = 11,
+        FH = 1.4;
+      const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+      const ss = (a, b, x) => {
+        x = clamp((x - a) / (b - a), 0, 1);
+        return x * x * (3 - 2 * x);
+      };
+      const mixc = (a, b, t) => [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+      ];
+      function rng(a) {
+        return () => {
+          a |= 0;
+          a = (a + 0x6d2b79f5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+      const R0 = rng(11),
+        U = (a, b, r = R0) => a + (b - a) * r(),
+        NRM = (s, r = R0) =>
+          s * Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(TAU * r());
+      function vn(x, y, s) {
+        const xi = Math.floor(x),
+          yi = Math.floor(y),
+          fx = ss(0, 1, x - xi),
+          fy = ss(0, 1, y - yi);
+        const c = (i, j) => {
+          const h =
+            Math.sin((xi + i) * 127.1 + (yi + j) * 311.7 + s * 74.7) *
+            43758.5453;
+          return h - Math.floor(h);
+        };
+        const a = c(0, 0),
+          b = c(1, 0),
+          d = c(0, 1),
+          e = c(1, 1),
+          t = a + (b - a) * fx,
+          u = d + (e - d) * fx;
+        return t + (u - t) * fy;
+      }
+      function fbm(x, y, o, s) {
+        let t = 0,
+          a = 0.5,
+          n = 0;
+        for (let k = 0; k < o; k++) {
+          t += a * vn(x, y, s + k);
+          n += a;
+          x = x * 2.03 + 1.7;
+          y = y * 2.03 + 9.2;
+          a *= 0.5;
+        }
+        return t / n;
+      }
+      const mm = (a, b) => {
+        const o = new Array(9).fill(0);
+        for (let i = 0; i < 3; i++)
+          for (let j = 0; j < 3; j++)
+            for (let k = 0; k < 3; k++)
+              o[i * 3 + j] += a[i * 3 + k] * b[k * 3 + j];
+        return o;
+      };
+      const tr = (m) => [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
+      const rot = (ax, ay, az, a) => {
+        const l = Math.hypot(ax, ay, az),
+          x = ax / l,
+          y = ay / l,
+          z = az / l,
+          c = Math.cos(a),
+          s = Math.sin(a),
+          k = 1 - c;
+        return [
+          c + x * x * k,
+          x * y * k - z * s,
+          x * z * k + y * s,
+          y * x * k + z * s,
+          c + y * y * k,
+          y * z * k - x * s,
+          z * x * k - y * s,
+          z * y * k + x * s,
+          c + z * z * k,
+        ];
+      };
+      const cross = (a, b) => [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+      ];
+      const nrm = (v) => {
+        const l = Math.hypot(...v) || 1e-9;
+        return v.map((x) => x / l);
+      };
+      function frame(ax, spin) {
+        ax = nrm(ax);
+        const side = nrm(cross(ax, [0, 0, 1])),
+          fr = cross(side, ax),
+          c = Math.cos(spin),
+          s = Math.sin(spin);
+        return [
+          c * side[0] + s * fr[0],
+          c * side[1] + s * fr[1],
+          c * side[2] + s * fr[2],
+          ...ax,
+          c * fr[0] - s * side[0],
+          c * fr[1] - s * side[1],
+          c * fr[2] - s * side[2],
+        ];
+      }
+      const world = (x, y, z = 0) => [x - 0.5, HALF - y, z];
+      function bez(p, n) {
+        const o = [];
+        for (let i = 0; i < n; i++) {
+          const t = i / (n - 1),
+            u = 1 - t,
+            a = u * u * u,
+            b = 3 * u * u * t,
+            c = 3 * u * t * t,
+            d = t * t * t;
+          o.push(
+            [0, 1, 2].map(
+              (k) => a * p[0][k] + b * p[1][k] + c * p[2][k] + d * p[3][k],
+            ),
+          );
+        }
+        return o;
+      }
+      function sheetArea(P, off, n, m) {
+        const A = new Float32Array(n * m),
+          g = (i, j) => (off + i * m + j) * 3;
+        for (let i = 0; i < n; i++)
+          for (let j = 0; j < m; j++) {
+            const i0 = Math.max(i - 1, 0),
+              i1 = Math.min(i + 1, n - 1),
+              j0 = Math.max(j - 1, 0),
+              j1 = Math.min(j + 1, m - 1),
+              di = i1 - i0,
+              dj = j1 - j0,
+              du = [],
+              dv = [];
+            for (let k = 0; k < 3; k++) {
+              du.push((P[g(i1, j) + k] - P[g(i0, j) + k]) / di);
+              dv.push((P[g(i, j1) + k] - P[g(i, j0) + k]) / dj);
+            }
+            A[i * m + j] = Math.hypot(...cross(du, dv));
+          }
+        return A;
+      }
+
+      // ---------- mawar ----------
+      // [x, y, z, sumbu, ukuran, putar, [mulai mekar, selesai mekar]]
+      const ROSES_MAIN = [
+        [0.54, 0.64, 0, [0.06, 0.74, 0.67], 0.62, 8, [2.9, 9.4]],
+        [0.27, 1.16, 0.06, [-0.42, 0.6, 0.68], 0.48, 22, [3.2, 9]],
+        [0.69, 1.31, 0.03, [0.36, 0.9, 0.25], 0.4, 35, [3.6, 9.2]],
+        [0.43, 1.6, 0.04, [-0.2, 0.8, 0.5], 0.32, 50, [4.2, 9.1]],
+      ];
+      // mawar pendamping: posisinya dihitung otomatis sesuai bentuk layar
+      const ROSES_SAT = [
+        [0.5, 0.5, 0.05, [0.3, 0.7, 0.6], 0.36, 15, [5.0, 9.2]],
+        [0.5, 0.5, 0.05, [-0.3, 0.75, 0.5], 0.32, 40, [5.6, 9.3]],
+        [0.5, 0.5, 0.05, [0.1, 0.9, 0.3], 0.3, 65, [6.2, 9.4]],
+        [0.5, 0.5, 0.05, [-0.15, 0.65, 0.7], 0.28, 28, [6.8, 9.5]],
+      ];
+      const ROSES = [...ROSES_MAIN, ...ROSES_SAT],
+        MAIN = ROSES_MAIN.length;
+      const NP = 22,
+        S = 22,
+        V = 15,
+        GA = 2.399963,
+        PIVOT = world(0.6, 1.84);
+      function makeRose(sp) {
+        const [x, y, z, ax, size, spin, times] = sp,
+          R = {
+            size,
+            times,
+            center: world(x, y, z),
+            frame: frame(ax, (spin * Math.PI) / 180),
+            off: U(0, TAU),
+          };
+        R.nod = [Math.cos(R.off), 0, Math.sin(R.off)];
+        const n = NP * S * V;
+        R.n = n;
+        const P = () => new Float32Array(NP);
+        ["phi", "r0", "h0", "len", "thc", "tho", "curl", "swirl", "hw"].forEach(
+          (k) => (R[k] = P()),
+        );
+        const rad = (d) => (d * Math.PI) / 180;
+        for (let p = 0; p < NP; p++) {
+          const F = p / (NP - 1);
+          R.phi[p] = p * GA + U(-0.12, 0.12);
+          R.r0[p] = 0.045 + 0.135 * F ** 0.85;
+          R.h0[p] = 0.12 * (1 - F) ** 1.3 - 0.01;
+          R.len[p] = 0.22 + 0.22 * F;
+          R.thc[p] = rad(3 + 9 * F);
+          R.tho[p] = rad(8 + 64 * F ** 1.2 + U(-5, 5));
+          R.curl[p] = rad(-22 + 70 * F ** 1.4 + 22 * ss(0.72, 1, F));
+          R.swirl[p] = 1.1 * (1 - F) ** 1.5;
+          R.hw[p] = 0.075 + 0.135 * F;
+        }
+        R.across = new Float32Array(n);
+        R.edge = new Float32Array(n);
+        R.lift = new Float32Array(n);
+        R.shim = new Float32Array(n);
+        R.sv = new Float32Array(n);
+        R.col = new Float32Array(n * 3);
+        for (let p = 0; p < NP; p++) {
+          const F = p / (NP - 1);
+          for (let i = 0; i < S; i++) {
+            const s = i / (S - 1);
+            for (let j = 0; j < V; j++) {
+              const v = -1 + (2 * j) / (V - 1),
+                a = Math.abs(v),
+                k = (p * S + i) * V + j;
+              let sh =
+                Math.max(Math.sin(Math.PI * (0.04 + 0.96 * s) ** 0.8), 0) **
+                0.55;
+              sh *= 1 - 0.1 * Math.exp(-((v / 0.14) ** 2)) * ss(0.7, 1, s);
+              R.across[k] = v * sh * R.hw[p];
+              R.edge[k] =
+                0.035 * a ** 3 * sh * (0.4 + F) +
+                0.012 * F * F * sh * Math.sin(11 * v + 3 * F) * ss(0.6, 1, s);
+              R.lift[k] =
+                0.022 * v * v * sh -
+                0.035 * ss(0.7, 1, F) * s * s * sh +
+                0.012 *
+                  Math.sin(14 * s + 5 * F + 1.2 * Math.sign(v)) *
+                  a *
+                  a *
+                  sh *
+                  F;
+              const t = clamp(0.3 * ss(0, 0.9, s) + 0.62 * F + 0.1, 0, 1),
+                rim =
+                  Math.max(ss(0.9, 1, s), ss(0.94, 1, a)) * (0.35 + 0.65 * F),
+                wilt = ss(0.7, 1, F) * ss(0.8, 1, s);
+              let c = mixc(ROSE_DEEP, ROSE_RED, t);
+              c = mixc(c, ROSE_RIM, 0.45 * rim * (1 - 0.6 * wilt));
+              c = mixc(c, [120, 18, 40], 0.45 * wilt);
+              const vein =
+                  (0.5 +
+                    0.5 * Math.cos(Math.PI * 9 * v + 2.5 * s * Math.sign(v))) **
+                    10 *
+                  ss(0.1, 0.5, s),
+                ramp = 0.04 + 0.96 * ss(0.25, 0.92, s) ** 1.3;
+              const L =
+                0.72 *
+                  (0.65 + 0.5 * ss(0.2, 0.9, a)) *
+                  (0.45 + 0.7 * F) *
+                  ramp +
+                1.1 * rim * 0.72 * (0.5 + 0.5 * F) +
+                0.1 * vein * ramp;
+              R.col[k * 3] = c[0] * L;
+              R.col[k * 3 + 1] = c[1] * L;
+              R.col[k * 3 + 2] = c[2] * L;
+              R.shim[k] = fbm(s * 5 + 3.1 * p, v * 2.2 + 7 * p, 3, 50 + p);
+              R.sv[k] = 0.55 * F + 0.45 * s;
+            }
+          }
+        }
+        const g = new Float32Array(n * 3);
+        local(R, 1, g);
+        R.pa = new Float32Array(n);
+        for (let p = 0; p < NP; p++)
+          R.pa.set(sheetArea(g, p * S * V, S, V), p * S * V);
+        return R;
+      }
+      function local(R, bloom, out) {
+        let o = 0;
+        const sz = R.size;
+        for (let p = 0; p < NP; p++) {
+          const F = p / (NP - 1);
+          let pb = clamp(bloom * 1.7 - 0.7 * (1 - F), 0, 1);
+          pb = pb * pb * (3 - 2 * pb);
+          let ar = 0,
+            ah = 0;
+          for (let i = 0; i < S; i++) {
+            const s1 = i / (S - 1),
+              th = R.thc[p] + (R.tho[p] - R.thc[p]) * pb + R.curl[p] * s1;
+            ar += Math.sin(th);
+            ah += Math.cos(th);
+            const r = R.r0[p] + (R.len[p] * ar) / (S - 1),
+              h = R.h0[p] + (R.len[p] * ah) / (S - 1),
+              rr = Math.max(r, 0.05),
+              sw = R.swirl[p] * s1;
+            for (let j = 0; j < V; j++) {
+              const k = (p * S + i) * V + j,
+                ang = R.phi[p] + (R.across[k] * (0.75 + 0.25 * pb)) / rr + sw,
+                rad = r + R.edge[k];
+              out[o++] = rad * Math.cos(ang) * sz;
+              out[o++] = (h + R.lift[k]) * sz;
+              out[o++] = rad * Math.sin(ang) * sz;
+            }
+          }
+        }
+      }
+
+      // ---------- batang, daun, serat ----------
+      const STEMS = [
+        [
+          [
+            [0.54, 0.66],
+            [0.56, 0.98],
+            [0.6, 1.38],
+            [0.61, 1.84],
+          ],
+          0.01,
+        ],
+        [
+          [
+            [0.33, 1.17],
+            [0.44, 1.36],
+            [0.56, 1.58],
+            [0.59, 1.84],
+          ],
+          0.009,
+        ],
+        [
+          [
+            [0.69, 1.31],
+            [0.68, 1.47],
+            [0.65, 1.64],
+            [0.62, 1.84],
+          ],
+          0.008,
+        ],
+        [
+          [
+            [0.43, 1.62],
+            [0.48, 1.7],
+            [0.55, 1.78],
+            [0.6, 1.84],
+          ],
+          0.007,
+        ],
+      ];
+      const LEAVES = [
+        [
+          [
+            [0.55, 0.84],
+            [0.68, 0.76],
+            [0.82, 0.71],
+            [0.95, 0.62],
+          ],
+          0.034,
+          60,
+          -0.02,
+        ],
+        [
+          [
+            [0.58, 1.34],
+            [0.72, 1.24],
+            [0.85, 1.16],
+            [0.97, 1.03],
+          ],
+          0.03,
+          -50,
+          0.02,
+        ],
+        [
+          [
+            [0.56, 1.5],
+            [0.43, 1.43],
+            [0.3, 1.37],
+            [0.17, 1.24],
+          ],
+          0.03,
+          40,
+          0.03,
+        ],
+        [
+          [
+            [0.6, 1.64],
+            [0.68, 1.5],
+            [0.78, 1.42],
+            [0.9, 1.36],
+          ],
+          0.024,
+          -30,
+          0.04,
+        ],
+        [
+          [
+            [0.57, 1.0],
+            [0.45, 0.96],
+            [0.33, 0.9],
+            [0.2, 0.78],
+          ],
+          0.03,
+          -40,
+          0.02,
+        ],
+        [
+          [
+            [0.59, 1.1],
+            [0.72, 1.02],
+            [0.84, 0.96],
+            [0.93, 0.86],
+          ],
+          0.028,
+          -35,
+          0.02,
+        ],
+        [
+          [
+            [0.6, 1.72],
+            [0.52, 1.62],
+            [0.42, 1.58],
+            [0.3, 1.52],
+          ],
+          0.026,
+          35,
+          0.03,
+        ],
+        [
+          [
+            [0.61, 1.74],
+            [0.7, 1.64],
+            [0.8, 1.6],
+            [0.9, 1.56],
+          ],
+          0.026,
+          -30,
+          0.03,
+        ],
+      ];
+      const FT = [
+        [0.53, 0.64],
+        [0.33, 1.17],
+        [0.69, 1.31],
+        [0.93, 0.63],
+        [0.96, 1.04],
+        [0.12, 1.3],
+        [0.1, 0.92],
+        [0.88, 0.9],
+        [0.42, 0.82],
+        [0.82, 1.38],
+        [0.58, 0.75],
+        [0.45, 1.05],
+        [0.25, 1.42],
+        [0.75, 1.02],
+        [0.43, 1.6],
+      ];
+      const FC = [
+          [255, 190, 200],
+          [255, 150, 170],
+          [255, 214, 168],
+          [214, 240, 180],
+        ],
+        FP = [0.35, 0.3, 0.2, 0.15];
+      const G = { p: [], c: [], a: [], u: [], st: [], ln: [] };
+      function put(pos, col, area, u, st, ln) {
+        G.p.push(pos[0], pos[1], pos[2]);
+        G.c.push(col[0], col[1], col[2]);
+        G.a.push(area);
+        G.u.push(u);
+        G.st.push(st);
+        G.ln.push(ln);
+      }
+      (function () {
+        for (const [pts, rad] of STEMS) {
+          const path = bez(
+              pts.map((q) => world(q[0], q[1], -0.04)),
+              134,
+            ),
+            AR = 13;
+          for (let i = 0; i < path.length; i++) {
+            const a = path[Math.max(i - 1, 0)],
+              b = path[Math.min(i + 1, path.length - 1)],
+              tg = nrm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]),
+              sd = nrm(cross(tg, [0, 0, 1])),
+              up = cross(tg, sd),
+              seg = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 2;
+            for (let k = 0; k < AR; k++) {
+              const an = (k / AR) * TAU,
+                c = Math.cos(an),
+                s = Math.sin(an);
+              put(
+                [
+                  path[i][0] + rad * (c * sd[0] + s * up[0]),
+                  path[i][1] + rad * (c * sd[1] + s * up[1]),
+                  path[i][2] + rad * (c * sd[2] + s * up[2]),
+                ],
+                [170 * 0.8, 235 * 0.8, 150 * 0.8],
+                (seg * rad * TAU) / AR,
+                1 - i / (path.length - 1),
+                0,
+                3.4,
+              );
+            }
+          }
+        }
+        for (const [pts, w, tw, dep] of LEAVES) {
+          const n = 85,
+            m = 10,
+            path = bez(
+              pts.map((q) => world(q[0], q[1], dep)),
+              n,
+            ),
+            grid = new Float32Array(n * m * 3),
+            cols = [];
+          for (let i = 0; i < n; i++) {
+            const a = path[Math.max(i - 1, 0)],
+              b = path[Math.min(i + 1, n - 1)],
+              tg = nrm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]),
+              s0 = nrm(cross(tg, [0, 0, 1])),
+              n0 = cross(tg, s0),
+              s = i / (n - 1),
+              tn = ((tw * Math.PI) / 180) * s,
+              c = Math.cos(tn),
+              sn = Math.sin(tn);
+            const sd = s0.map((x, k) => c * x + sn * n0[k]),
+              nl = n0.map((x, k) => c * x - sn * s0[k]),
+              half = w * Math.max(Math.sin(Math.PI * s ** 0.8), 0) ** 0.7;
+            for (let j = 0; j < m; j++) {
+              const v = -1 + (2 * j) / (m - 1),
+                ac = v * half,
+                rim = ss(0.7, 1, Math.abs(v)),
+                mid = Math.exp(-((v / 0.12) ** 2)),
+                L = 0.85 * (1 + 1.6 * rim + 0.6 * mid),
+                cc = mixc([110, 200, 105], [200, 255, 190], rim);
+              for (let k = 0; k < 3; k++)
+                grid[(i * m + j) * 3 + k] =
+                  path[i][k] + ac * sd[k] + 0.25 * Math.abs(ac) * nl[k];
+              cols.push(cc[0] * L, cc[1] * L, cc[2] * L);
+            }
+          }
+          const A = sheetArea(grid, 0, n, m);
+          for (let q = 0; q < n * m; q++)
+            put(
+              [grid[q * 3], grid[q * 3 + 1], grid[q * 3 + 2]],
+              [cols[q * 3], cols[q * 3 + 1], cols[q * 3 + 2]],
+              A[q],
+              Math.floor(q / m) / (n - 1),
+              2,
+              2.4,
+            );
+        }
+        for (let f = 0; f < 62; f++) {
+          const n = 158,
+            tg = FT[f % FT.length],
+            tx = tg[0] + NRM(0.035),
+            ty = tg[1] + NRM(0.035),
+            rx = 0.6 + NRM(0.018),
+            lx = NRM(0.05),
+            ly = -U(0.25, 0.5),
+            bx = NRM(0.1),
+            by = U(0.08, 0.3),
+            dp = U(-0.06, 0.06);
+          const path = bez(
+              [
+                world(rx, 1.84, dp),
+                world(rx + lx, 1.84 + ly, dp),
+                world(tx + bx, ty + by, dp),
+                world(tx, ty, dp),
+              ],
+              n,
+            ),
+            wv = U(0.008, 0.035),
+            fr = U(1, 2.6),
+            ph = U(0, TAU),
+            str = 1.1 * U(0.15, 1) ** 1.6,
+            r = R0();
+          let ci = 0,
+            acc = 0;
+          for (let q = 0; q < 4; q++) {
+            acc += FP[q];
+            if (r < acc) {
+              ci = q;
+              break;
+            }
+          }
+          const st = U(0, 2),
+            ln = U(1.8, 3);
+          for (let i = 0; i < n; i++) {
+            const u = i / (n - 1),
+              a = path[Math.max(i - 1, 0)],
+              b = path[Math.min(i + 1, n - 1)],
+              tn = nrm([b[0] - a[0], b[1] - a[1], 0]),
+              w = wv * Math.sin(TAU * fr * u + ph) * Math.sin(Math.PI * u),
+              seg = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2;
+            const s = str * ss(1, 0.75, u) * ss(0, 0.1, u);
+            put(
+              [path[i][0] - tn[1] * w, path[i][1] + tn[0] * w, path[i][2]],
+              [FC[ci][0] * s, FC[ci][1] * s, FC[ci][2] * s],
+              seg * 0.0045,
+              u,
+              st,
+              ln,
+            );
+          }
+        }
+      })();
+      const GP = Float32Array.from(G.p),
+        GC = Float32Array.from(G.c),
+        GAR = Float32Array.from(G.a),
+        GU = Float32Array.from(G.u),
+        GS = Float32Array.from(G.st),
+        GL = Float32Array.from(G.ln),
+        GN = GU.length;
+      const roses = ROSES.map(makeRose);
+      roses.forEach((R, i) => {
+        R.sat = i >= MAIN;
+        R.on = !R.sat;
+      });
+
+      // ---------- bentuk layar: posisi mawar pendamping ----------
+      function layoutSats() {
+        const land = VX > 0.83,
+          tall = !land && YO > 0.1,
+          many = VX >= 1.1,
+          sp = [];
+        if (SATELLITES && land) {
+          const xl = -(0.45 + VX) / 2,
+            xr = (0.5 + VX) / 2;
+          sp.push([xl, 0.38], [xr, 0.22]);
+          if (many) sp.push([xl * 0.93, -0.4], [xr * 0.95, -0.45]);
+        } else if (SATELLITES && tall) {
+          sp.push([-0.3, YTOP - 0.5], [0.3, YTOP - 0.57]);
+        }
+        roses.forEach((R, i) => {
+          if (!R.sat) return;
+          const p = sp[i - MAIN];
+          R.on = !satOff && !!p;
+          if (R.on) R.center = [p[0], p[1], 0.05];
+        });
+      }
+
+      // ---------- asap ----------
+      let SM, GPT;
+      function blur1(a, r, ax) {
+        const o = new Float32Array(N),
+          L = ax ? ROWS : COLS,
+          M = ax ? COLS : ROWS,
+          at = (l, m) => (ax ? l * COLS + m : m * COLS + l);
+        for (let m = 0; m < M; m++) {
+          let s = 0;
+          for (let l = 0; l <= Math.min(r, L - 1); l++) s += a[at(l, m)];
+          for (let l = 0; l < L; l++) {
+            o[at(l, m)] = s / (2 * r + 1);
+            const add = l + r + 1,
+              del = l - r;
+            if (add < L) s += a[at(add, m)];
+            if (del >= 0) s -= a[at(del, m)];
+          }
+        }
+        return o;
+      }
+      // world (x,y) -> indeks sel. YO menurunkan adegan agar batang menyentuh dasar layar hp tinggi
+      const cellOf = (x, y) => {
+        const c = Math.floor((PW / 2 + x * SC) / CW),
+          r = Math.floor((PH / 2 - (y - YO) * SC) / CH);
+        return c < 0 || c >= COLS || r < 0 || r >= ROWS ? -1 : r * COLS + c;
+      };
+      function buildSmoke() {
+        let light = new Float32Array(N);
+        const g = new Float32Array(roses[0].n * 3);
+        for (const R of roses) {
+          if (!R.on) continue;
+          local(R, 1, g);
+          const A = new Float32Array(R.n);
+          for (let p = 0; p < NP; p++)
+            A.set(sheetArea(g, p * S * V, S, V), p * S * V);
+          for (let k = 0; k < R.n; k++) {
+            const x = g[k * 3],
+              y = g[k * 3 + 1],
+              z = g[k * 3 + 2],
+              M = R.frame,
+              px = x * M[0] + y * M[3] + z * M[6] + R.center[0],
+              py = x * M[1] + y * M[4] + z * M[7] + R.center[1],
+              c = cellOf(px, py);
+            if (c >= 0) light[c] += A[k];
+          }
+        }
+        const rb = Math.max(2, Math.round((0.13 * SC) / CW));
+        for (let q = 0; q < 4; q++) light = blur1(light, rb, q % 2);
+        const srt = Float32Array.from(light).sort(),
+          p99 = srt[Math.floor(N * 0.995)] || 1,
+          aura = light.map((v) => Math.sqrt(clamp(v / p99, 0, 1)));
+        for (let r = 0; r < ROWS; r++)
+          for (let c = 0; c < COLS; c++) {
+            const i = r * COLS + c,
+              x = 0.5 + ((c + 0.5) * CW - PW / 2) / SC,
+              y = HALF + ((r + 0.5) * CH - PH / 2) / SC - YO,
+              w1 = fbm(x * 1.6, y * 1.6, 4, 21),
+              w2 = fbm(x * 1.6 + 5.2, y * 1.6 + 1.3, 4, 23);
+            SM.n0[i] = fbm(x * 1.8 + 1.4 * w1, y * 0.7 + 1.2 * w2, 5, 25);
+            SM.n1[i] = fbm(x * 2.4 + 1.6 * w2, y * 0.55 - 0.8 * w1, 4, 29);
+            SM.q1[i] = fbm(x * 2, y * 2, 3, 31) - 0.5;
+            SM.q2[i] = fbm(x * 2 + 3.3, y * 2, 3, 37) - 0.5;
+            SM.r0[i] = fbm(x * 3 + 2 * w2, y * 2.4, 3, 45);
+            SM.r1[i] = fbm(x * 3.6, y * 3 + 2 * w1, 3, 47);
+            const dens = ss(
+                0.18,
+                0.58,
+                fbm(x * 1.1 + 0.6 * w1, y * 0.8, 4, 41),
+              ),
+              env =
+                1.1 * aura[i] ** 0.8 * ss(1.95, 1.4, y) +
+                0.4 * ss(0.5, 0, y) +
+                0.05;
+            SM.st[i] = 330 * dens * env;
+            const cc = mixc(
+              [200, 40, 70],
+              [240, 80, 130],
+              ss(0.35, 0.65, fbm(x * 2 + 9, y * 2, 3, 43)),
+            );
+            for (let k = 0; k < 3; k++) {
+              SM.col[i * 3 + k] = cc[k] / 255;
+              SM.cr[i * 3 + k] = [255, 190, 210][k] / 255 - cc[k] / 255;
+            }
+            SM.dl[i] = 2 * clamp((HALF * 2 - y) / (HALF * 2), 0, 1);
+          }
+      }
+
+      // ---------- render ----------
+      let L, GR, COL, KIND, MASK, FRONT;
+      const RAMPS = [" .,:;~", ".,:;+*#", ".,:;+*", ".+*", "=+*"],
+        KG = [0.22, 0.4, 0.38, 2.0, 0.55],
+        LUMA = [0.3, 0.59, 0.11];
+      const lum = (r, g, b) => r * 0.3 + g * 0.59 + b * 0.11;
+      const pulse = {},
+        bursts = [],
+        hits = [];
+      const NPT = roses[0].n,
+        PBUF = new Float32Array(NPT * 3 * roses.length),
+        QBUF = new Float32Array(NPT * 3 * roses.length),
+        TMP = new Float32Array(NPT * 3);
+      const sparkIdx = roses.map(() =>
+        Array.from({ length: 70 }, () => Math.floor(R0() * NPT)),
+      );
+      const dust = rng(18),
+        GLIT = Array.from({ length: 130 }, () => {
+          const h = roses[Math.floor(dust() * MAIN)].center;
+          return {
+            p: [h[0] + NRM(0.22, dust), h[1] + NRM(0.26, dust)],
+            r: 1 + Math.floor(dust() * 3),
+            o: U(0, TAU, dust),
+            s: U(7, 9, dust),
+          };
+        });
+      // bintang latar di seluruh layar
+      const sr = rng(5),
+        STARS = Array.from({ length: 320 }, () => ({
+          u: sr(),
+          v: sr(),
+          o: U(0, TAU, sr),
+          f: U(0.6, 2.2, sr),
+          s: U(7.5, 11, sr),
+        }));
+      let starN = 100;
+      // kelopak yang jatuh pelan-pelan
+      const pr = rng(77),
+        PCOL = [
+          [255, 90, 130],
+          [255, 140, 170],
+          [230, 40, 80],
+          [255, 190, 205],
+        ],
+        PET = Array.from({ length: 80 }, () => ({
+          x: U(-1, 1, pr),
+          sp: U(0.035, 0.09, pr),
+          o: U(0, 1, pr),
+          sw: U(0.02, 0.06, pr),
+          f: U(0.8, 1.8, pr),
+          ph: U(0, TAU, pr),
+          c: PCOL[Math.floor(pr() * 4)],
+          a: U(0.55, 1, pr),
+        }));
+      let petN = PETALS,
+        shoot = null,
+        nextShoot = 12;
+      const SPK = [255, 245, 248];
+      function tiny(c, tw) {
+        if (c < 0 || tw <= 0.05 || MASK[c]) return;
+        const v = [SPK[0] * tw, SPK[1] * tw, SPK[2] * tw];
+        if (
+          lum(v[0], v[1], v[2]) >
+          lum(COL[c * 3], COL[c * 3 + 1], COL[c * 3 + 2])
+        ) {
+          for (let k = 0; k < 3; k++)
+            COL[c * 3 + k] = Math.max(COL[c * 3 + k], v[k]);
+          KIND[c] = 3;
+        }
+      }
+      function star(c, tw) {
+        if (c < 0 || tw <= 0.05) return;
+        if (MASK[c]) tw *= 0.3;
+        const col = c % COLS,
+          row = (c / COLS) | 0,
+          arms = [[0, 0, 1]];
+        for (const re of [1, 2])
+          for (const [dx, dy] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ])
+            arms.push([dx * re, dy * re, 0.7 ** re]);
+        for (const [dx, dy, w] of arms) {
+          const cc = col + dx,
+            rr = row + dy;
+          if (cc < 0 || cc >= COLS || rr < 0 || rr >= ROWS) continue;
+          const t = rr * COLS + cc,
+            s = w * tw;
+          if (
+            lum(SPK[0] * s, SPK[1] * s, SPK[2] * s) >
+            lum(COL[t * 3], COL[t * 3 + 1], COL[t * 3 + 2])
+          ) {
+            for (let k = 0; k < 3; k++)
+              COL[t * 3 + k] = Math.max(COL[t * 3 + k], SPK[k] * s);
+            KIND[t] = 3;
+          }
+        }
+      }
+      const DOT = [
+        [0, 0, 1],
+        [-1, 0, 0.7],
+        [1, 0, 0.7],
+        [0, -1, 0.6],
+        [0, -2, 0.3],
+      ];
+      function plot(x, y, c3, al) {
+        const c = cellOf(x, y);
+        if (c < 0) return;
+        if (MASK[c]) al *= 0.35;
+        const col = c % COLS,
+          row = (c / COLS) | 0;
+        for (const [dx, dy, w] of DOT) {
+          const cc = col + dx,
+            rr = row + dy;
+          if (cc < 0 || cc >= COLS || rr < 0 || rr >= ROWS) continue;
+          const q = rr * COLS + cc;
+          if (
+            lum(c3[0], c3[1], c3[2]) * w * al >
+            lum(COL[q * 3], COL[q * 3 + 1], COL[q * 3 + 2])
+          ) {
+            for (let k = 0; k < 3; k++)
+              COL[q * 3 + k] = Math.max(COL[q * 3 + k], c3[k] * w * al);
+            KIND[q] = 3;
+          }
+        }
+      }
+      function shift(p, o, ph, fl) {
+        const h = clamp((p[o + 1] - PIVOT[1]) / 1.3, 0, 1.3),
+          w = h * h;
+        let dx = 0.035 * w * Math.sin(ph - 0.8 * h),
+          dy = 0,
+          dz = 0.014 * w * Math.sin(ph + 1.3 - 0.8 * h);
+        if (fl) {
+          dx += 0.006 * w * Math.sin(3 * ph + 11 * p[o] + 8 * p[o + 1]);
+          dy += 0.0036 * w * Math.sin(3 * ph + 9 * p[o] - 6 * p[o + 1] + 1);
+        }
+        p[o] += dx;
+        p[o + 1] += dy;
+        p[o + 2] += dz;
+      }
+      function gdot(x, y, al, wide) {
+        const c = cellOf(x, y);
+        if (c < 0) return;
+        const row = (c / COLS) | 0,
+          col = c % COLS;
+        for (let d = 0; d < (wide ? 2 : 1); d++) {
+          if (col + d >= COLS) continue;
+          const q = row * COLS + col + d,
+            w = d ? 0.8 : 1;
+          if (MASK[q]) continue;
+          const g = [105 * al * w, 215 * al * w, 105 * al * w];
+          if (
+            lum(g[0], g[1], g[2]) >
+            lum(COL[q * 3], COL[q * 3 + 1], COL[q * 3 + 2])
+          ) {
+            for (let k = 0; k < 3; k++)
+              COL[q * 3 + k] = Math.max(COL[q * 3 + k], g[k]);
+            KIND[q] = 2;
+          }
+        }
+      }
+      // ===================== TAMAN (rumput, kupu-kupu, kunang-kunang) =====================
+      const BCOL = [
+        [255, 170, 60],
+        [120, 200, 255],
+        [255, 130, 200],
+        [190, 150, 255],
+      ];
+      const GFL = [
+        [255, 120, 170],
+        [255, 250, 240],
+        [255, 215, 80],
+        [190, 150, 255],
+      ];
+      let GRASS = [],
+        BF = [],
+        FF = [];
+      function buildGarden() {
+        const fr = rng(2026),
+          hy = YTOP - YBOT;
+        const ng = clamp(Math.round(PW / (CW * 1.6)), 40, 300);
+        GRASS = Array.from({ length: ng }, () => ({
+          x: U(-VX, VX, fr),
+          h: U(0.04, 0.15, fr),
+          ph: U(0, TAU, fr),
+          ln: U(-0.6, 0.6, fr),
+          fl: fr() < 0.15 ? Math.floor(fr() * 4) : -1,
+        }));
+        BF = Array.from(
+          { length: clamp(Math.round(VX * VY * 5), 3, 8) },
+          () => ({
+            x: U(-0.9, 0.9, fr),
+            y: fr(),
+            ax: U(0.15, 0.5, fr) * VX,
+            ay: U(0.08, 0.25, fr),
+            f: U(0.12, 0.25, fr),
+            ph: U(0, TAU, fr),
+            col: BCOL[Math.floor(fr() * 4)],
+            sz: U(0.8, 1.3, fr),
+          }),
+        );
+        FF = Array.from(
+          { length: clamp(Math.round(VX * VY * 40), 14, 70) },
+          () => ({
+            x: U(-1, 1, fr) * VX,
+            y: YBOT + U(0.1, 0.95, fr) * hy,
+            a: U(0.02, 0.07, fr),
+            f: U(0.6, 1.6, fr),
+            ph: U(0, TAU, fr),
+          }),
+        );
+      }
+      function put3(q, c, sh, kd, force) {
+        const r = c[0] * sh,
+          g = c[1] * sh,
+          b = c[2] * sh;
+        if (
+          !force &&
+          lum(COL[q * 3], COL[q * 3 + 1], COL[q * 3 + 2]) > lum(r, g, b) * 1.3
+        )
+          return;
+        COL[q * 3] = r;
+        COL[q * 3 + 1] = g;
+        COL[q * 3 + 2] = b;
+        KIND[q] = kd === undefined ? 1 : kd;
+      }
+      function shape(x, y, R, spin, al, fn, force) {
+        const sx = (PW / 2 + x * SC) / CW,
+          sy = (PH / 2 - (y - YO) * SC) / CH,
+          rc = Math.ceil((R * SC) / CW) + 1,
+          rr = Math.ceil((R * SC) / CH) + 1,
+          cs = Math.cos(spin),
+          sn = Math.sin(spin);
+        for (
+          let row = Math.max(0, Math.floor(sy) - rr);
+          row <= Math.min(ROWS - 1, Math.floor(sy) + rr);
+          row++
+        )
+          for (
+            let col = Math.max(0, Math.floor(sx) - rc);
+            col <= Math.min(COLS - 1, Math.floor(sx) + rc);
+            col++
+          ) {
+            const q = row * COLS + col;
+            if (MASK[q]) continue;
+            const u0 = ((col + 0.5 - sx) * CW) / SC,
+              v0 = ((sy - row - 0.5) * CH) / SC,
+              c = fn(u0 * cs + v0 * sn, -u0 * sn + v0 * cs);
+            if (c) put3(q, c, al * c[3], c[4], force);
+          }
+      }
+      function ell(x, y, a, b, col, al) {
+        shape(x, y, Math.max(a, b) + 0.003, 0, al, (u, v) => {
+          const q = (u / a) ** 2 + (v / b) ** 2;
+          return q > 1 ? null : [col[0], col[1], col[2], 1 - 0.35 * q];
+        });
+      }
+      // dimatikan: tidak ada daun / mawar pendamping
+      function vines(t, ph) {}
+      function garden(t, ph) {
+        const ga = ss(8.5, 11, t);
+        if (ga <= 0) return;
+        const hy = YTOP - YBOT;
+        // rumput + bunga kecil di dasar layar
+        for (const b of GRASS) {
+          const H = b.h * ga,
+            nc = Math.max(2, Math.round((H * SC) / CH));
+          let tx = 0,
+            ty = 0;
+          for (let j = 0; j <= nc; j++) {
+            const s = j / nc;
+            tx =
+              b.x +
+              b.ln * s * s * b.h * 0.6 +
+              0.014 * Math.sin(1.3 * t + b.ph + s * 2) * s;
+            ty = YBOT + 0.002 + (j * CH) / SC;
+            gdot(tx, ty, (0.3 + 0.5 * s) * ga, false);
+          }
+          if (b.fl >= 0 && ga > 0.6)
+            plot(tx, ty + 0.012, GFL[b.fl], 0.95 * ss(0.6, 1, ga));
+        }
+        // (bunga melayang sudah dihapus)
+        // kupu-kupu
+        for (const b of BF) {
+          const x = b.x * VX + b.ax * Math.sin(b.f * t + b.ph),
+            y =
+              YBOT +
+              (0.25 + 0.55 * b.y) * hy +
+              b.ay * Math.sin(1.7 * b.f * t + 2 * b.ph),
+            k = 0.3 + 0.7 * Math.abs(Math.sin(9 * t + b.ph));
+          for (const sd of [-1, 1])
+            ell(
+              x + sd * 0.022 * b.sz * k,
+              y,
+              0.03 * b.sz * k,
+              0.034 * b.sz,
+              b.col,
+              ga * 0.95,
+            );
+          ell(x, y, 0.004, 0.02 * b.sz, [255, 235, 225], ga);
+        }
+        // kunang-kunang
+        for (const f of FF) {
+          const x = f.x + f.a * Math.sin(0.5 * f.f * t + f.ph),
+            y = f.y + f.a * Math.sin(0.7 * f.f * t + 2 * f.ph),
+            pu = 0.5 + 0.5 * Math.sin(f.f * 3 * t + f.ph);
+          plot(x, y, [255, 226, 110], ga * (0.25 + 0.75 * pu * pu));
+        }
+      }
+      function render(t) {
+        const ph = (TAU * (t - INTRO)) / LOOP;
+        L.fill(0);
+        GR.fill(0);
+        MASK.fill(0);
+        FRONT.fill(-1e9);
+        hits.length = 0;
+        const turn = mm(
+          rot(0, 0, 1, ((0.6 * Math.PI) / 180) * Math.sin(ph + 0.9)),
+          rot(0, 1, 0, ((2 * Math.PI) / 180) * Math.sin(ph)),
+        );
+        // detak jantung halus setelah intro selesai
+        const hb =
+          t > INTRO
+            ? 0.09 *
+              Math.exp(-5 * (((t - INTRO) % 1.4) / 1.4)) *
+              ss(INTRO, INTRO + 1, t)
+            : 0;
+        let n = 0;
+        const sparks = [];
+        roses.forEach((R, i) => {
+          if (!R.on) return;
+          const [t0, t1] = R.times,
+            span = t1 - t0,
+            fill = ((t - t0) / span) * 2.2;
+          let bloom =
+              ss(t0 + 0.12 * span, t1, t) *
+              (1 - 0.5 * 0.04 * (1 - Math.cos(ph + R.off))),
+            glow = (1 + 0.08 * Math.sin(ph + R.off)) * (1 + hb);
+          const since = t - (pulse[i] ?? -99);
+          if (since >= 0 && since < 2.6) {
+            bloom *= 1 - 0.45 * Math.sin((Math.PI * since) / 2.6);
+            glow *= 1 + 1.2 * Math.exp(-1.6 * since);
+          }
+          if (fill <= 0) return;
+          const nod = rot(
+              ...R.nod,
+              ((3 * Math.PI) / 180) * Math.sin(ph + 2 * R.off),
+            ),
+            M = mm(mm(R.frame, tr(nod)), tr(turn)),
+            tt = tr(turn),
+            c = R.center,
+            ox =
+              (c[0] - PIVOT[0]) * tt[0] +
+              (c[1] - PIVOT[1]) * tt[3] +
+              (c[2] - PIVOT[2]) * tt[6] +
+              PIVOT[0],
+            oy =
+              (c[0] - PIVOT[0]) * tt[1] +
+              (c[1] - PIVOT[1]) * tt[4] +
+              (c[2] - PIVOT[2]) * tt[7] +
+              PIVOT[1],
+            oz =
+              (c[0] - PIVOT[0]) * tt[2] +
+              (c[1] - PIVOT[1]) * tt[5] +
+              (c[2] - PIVOT[2]) * tt[8] +
+              PIVOT[2],
+            o = [ox, oy, oz];
+          shift(o, 0, ph, false);
+          if (R.sat) {
+            o[1] += 0.03 * Math.sin(0.9 * t + R.off);
+            o[0] += 0.015 * Math.sin(0.6 * t + 2 * R.off);
+          }
+          const grow = 0.05 + 0.95 * ss(0, 0.5, (t - t0) / (t1 - t0));
+          local(R, bloom, TMP);
+          const base = glow * (0.5 + 0.7 * bloom * bloom);
+          for (let k = 0; k < NPT; k++) {
+            const x = TMP[k * 3] * grow,
+              y = TMP[k * 3 + 1] * grow,
+              z = TMP[k * 3 + 2] * grow,
+              q = (n + k) * 3;
+            PBUF[q] = x * M[0] + y * M[3] + z * M[6] + o[0];
+            PBUF[q + 1] = x * M[1] + y * M[4] + z * M[7] + o[1];
+            PBUF[q + 2] = x * M[2] + y * M[5] + z * M[8] + o[2];
+            let lt =
+              base *
+              (1 +
+                0.55 * (0.5 + 0.5 * Math.cos(TAU * 4 * R.shim[k] - ph)) ** 10);
+            if (fill < 1.6)
+              lt *=
+                ss(R.sv[k], R.sv[k] + 0.15, fill) +
+                FH * Math.exp(-(((fill - R.sv[k] - 0.08) / 0.07) ** 2));
+            QBUF[q] = R.paint[k * 3] * lt;
+            QBUF[q + 1] = R.paint[k * 3 + 1] * lt;
+            QBUF[q + 2] = R.paint[k * 3 + 2] * lt;
+          }
+          let sx = 0,
+            sy = 0,
+            cnt = 0;
+          const ds = [];
+          for (let k = 0; k < NPT; k += 40) {
+            sx += PBUF[(n + k) * 3];
+            sy += PBUF[(n + k) * 3 + 1];
+            cnt++;
+          }
+          sx /= cnt;
+          sy /= cnt;
+          for (let k = 0; k < NPT; k += 40)
+            ds.push(
+              Math.hypot(PBUF[(n + k) * 3] - sx, PBUF[(n + k) * 3 + 1] - sy),
+            );
+          ds.sort((a, b) => a - b);
+          hits.push([
+            i,
+            sx,
+            sy,
+            Math.max(ds[Math.floor(ds.length * 0.85)], 0.06),
+          ]);
+          sparks.push(
+            sparkIdx[i].map((k) => [PBUF[(n + k) * 3], PBUF[(n + k) * 3 + 1]]),
+          );
+          n += NPT;
+        });
+        for (let k = 0; k < n; k++) {
+          const c = cellOf(PBUF[k * 3], PBUF[k * 3 + 1]);
+          if (c >= 0 && PBUF[k * 3 + 2] > FRONT[c]) FRONT[c] = PBUF[k * 3 + 2];
+        }
+        for (let k = 0; k < n; k++) {
+          const c = cellOf(PBUF[k * 3], PBUF[k * 3 + 1]);
+          if (c < 0 || PBUF[k * 3 + 2] < FRONT[c] - 0.014) continue;
+          MASK[c] = 1;
+          L[c * 3] += QBUF[k * 3];
+          L[c * 3 + 1] += QBUF[k * 3 + 1];
+          L[c * 3 + 2] += QBUF[k * 3 + 2];
+          GR[N + c] += lum(QBUF[k * 3], QBUF[k * 3 + 1], QBUF[k * 3 + 2]);
+        }
+        const gp = new Float32Array(3);
+        for (let k = 0; k < GN; k++) {
+          const x = GP[k * 3] - PIVOT[0],
+            y = GP[k * 3 + 1] - PIVOT[1],
+            z = GP[k * 3 + 2] - PIVOT[2];
+          gp[0] = x * turn[0] + y * turn[1] + z * turn[2] + PIVOT[0];
+          gp[1] = x * turn[3] + y * turn[4] + z * turn[5] + PIVOT[1];
+          gp[2] = x * turn[6] + y * turn[7] + z * turn[8] + PIVOT[2];
+          shift(gp, 0, ph, true);
+          const c = cellOf(gp[0], gp[1]);
+          if (c < 0) continue;
+          let f = 1;
+          if (t < INTRO) {
+            const fr = ((t - GS[k]) / GL[k]) * 1.15;
+            f =
+              ss(GU[k], GU[k] + 0.08, fr) +
+              2 * FH * Math.exp(-(((fr - GU[k] - 0.05) / 0.04) ** 2));
+          }
+          f *= MASK[c] ? 0.12 : 1;
+          const r = GPT[k * 3] * f,
+            g = GPT[k * 3 + 1] * f,
+            b = GPT[k * 3 + 2] * f;
+          L[c * 3] += r;
+          L[c * 3 + 1] += g;
+          L[c * 3 + 2] += b;
+          GR[2 * N + c] += lum(r, g, b);
+        }
+        const cp = Math.cos(ph),
+          sp = Math.sin(ph),
+          intro = t < 0.3 + 2 + 1.6;
+        for (let i = 0; i < N; i++) {
+          const a =
+              TAU * 4 * SM.n0[i] + 1.2 * (SM.q1[i] * cp + SM.q2[i] * sp) - ph,
+            b =
+              TAU * 12 * SM.n1[i] +
+              0.8 * (SM.q2[i] * cp - SM.q1[i] * sp) -
+              2 * ph;
+          const ga = ss(
+              0.25,
+              0.95,
+              0.5 + 0.5 * Math.cos(TAU * 2 * SM.r0[i] + ph),
+            ),
+            gb = ss(0.25, 0.95, 0.5 + 0.5 * Math.cos(TAU * 2 * SM.r1[i] - ph)),
+            w = 0.5 + 0.5 * Math.cos(a);
+          const veil = (0.5 + 0.5 * ga) * ss(0.5, 0.95, w),
+            edge = (0.3 + 0.7 * ga) * Math.exp(-(((w - 0.55) / 0.07) ** 2)),
+            wisp = (0.2 + 0.8 * veil) * gb * (0.5 + 0.5 * Math.cos(b)) ** 10;
+          let st = SM.st[i] * (0.45 * veil + 0.9 * edge + 0.8 * wisp + 0.03);
+          const wi = edge + wisp;
+          if (intro) st *= ss(0, 1.6, t - 0.3 - SM.dl[i]);
+          if (MASK[i]) st *= 0.03;
+          st *= 1 + 1.5 * hb;
+          const cr = Math.min(0.8 * wi, 0.6),
+            r = (SM.col[i * 3] + SM.cr[i * 3] * cr) * st,
+            g = (SM.col[i * 3 + 1] + SM.cr[i * 3 + 1] * cr) * st,
+            bb = (SM.col[i * 3 + 2] + SM.cr[i * 3 + 2] * cr) * st;
+          L[i * 3] += r;
+          L[i * 3 + 1] += g;
+          L[i * 3 + 2] += bb;
+          GR[i] += lum(r, g, bb);
+        }
+        // lembutkan 3x3
+        const sm = new Float32Array(L);
+        for (let ch = 0; ch < 3; ch++)
+          for (let r = 0; r < ROWS; r++)
+            for (let c = 0; c < COLS; c++) {
+              let s = 0,
+                k = 0;
+              for (let dr = -1; dr <= 1; dr++)
+                for (let dc = -1; dc <= 1; dc++) {
+                  const rr = r + dr,
+                    cc = c + dc;
+                  if (rr >= 0 && rr < ROWS && cc >= 0 && cc < COLS)
+                    s += L[(rr * COLS + cc) * 3 + ch];
+                  k++;
+                }
+              const i = (r * COLS + c) * 3 + ch;
+              sm[i] = L[i] + 0.18 * (s / 9 - L[i]);
+            }
+        for (let i = 0; i < N; i++) {
+          const r = sm[i * 3],
+            g = sm[i * 3 + 1],
+            b = sm[i * 3 + 2],
+            lu = lum(r, g, b),
+            sh = 255 * (1 - Math.exp(-lu / 340)),
+            f = sh / Math.max(lu, 1e-3),
+            wp = 0.3 * ss(1400, 4200, lu);
+          for (let k = 0; k < 3; k++) {
+            const v = sm[i * 3 + k] * f;
+            COL[i * 3 + k] = clamp((v + (sh - v) * wp) * 1.1 * GAIN, 0, 255);
+          }
+          let best = 0,
+            bv = GR[i];
+          for (let k = 1; k < 3; k++)
+            if (GR[k * N + i] > bv) {
+              bv = GR[k * N + i];
+              best = k;
+            }
+          KIND[i] = best;
+        }
+        vines(t, ph);
+        garden(t, ph);
+        // bintang latar (mengisi seluruh layar)
+        for (let q = 0; q < starN; q++) {
+          const s = STARS[q],
+            tw =
+              0.6 *
+              ss(0.55, 1, 0.5 + 0.5 * Math.sin(s.f * t + s.o)) *
+              ss(s.s, s.s + 0.6, t);
+          tiny(cellOf((s.u - 0.5) * 2 * VX, YBOT + s.v * (YTOP - YBOT)), tw);
+        }
+        // bintang jatuh sesekali
+        if (t > nextShoot && !shoot) {
+          const dir = Math.random() < 0.5 ? 1 : -1;
+          shoot = {
+            t0: t,
+            x: U(-VX, VX) * 0.8,
+            y: YTOP - U(0.1, 0.45) * (YTOP - YBOT) * 0.5,
+            vx: dir * U(0.9, 1.4),
+            vy: -U(0.4, 0.7),
+          };
+          nextShoot = t + U(8, 14);
+        }
+        if (shoot) {
+          const tt = t - shoot.t0;
+          if (tt > 0.9) shoot = null;
+          else {
+            const nv = Math.hypot(shoot.vx, shoot.vy);
+            for (let k = 0; k < 12; k++) {
+              const back = k * 0.022;
+              tiny(
+                cellOf(
+                  shoot.x + shoot.vx * tt - (shoot.vx / nv) * back,
+                  shoot.y + shoot.vy * tt - (shoot.vy / nv) * back,
+                ),
+                (1 - k / 12) * (1 - tt / 0.9),
+              );
+            }
+          }
+        }
+        // bintang & kilau di sekitar mawar
+        for (let i = 0; i < sparks.length; i++)
+          sparks[i].forEach((p, q) => {
+            if (q > 26) return;
+            const sc = 1 + (q % 3),
+              tw =
+                ss(0.6, 1, 0.5 + 0.5 * Math.sin(sc * ph + q * 1.7)) *
+                ss(7 + q * 0.03, 7.3 + q * 0.03, t);
+            star(cellOf(p[0], p[1]), tw);
+          });
+        for (const g of GLIT) {
+          const tw =
+            ss(0.55, 1, 0.5 + 0.5 * Math.sin(g.r * ph + g.o)) *
+            ss(g.s, g.s + 0.3, t);
+          star(
+            cellOf(
+              g.p[0] + 0.012 * Math.sin(ph + g.o),
+              g.p[1] + 0.012 * Math.cos(ph + 2 * g.o),
+            ),
+            tw,
+          );
+        }
+        // kelopak jatuh pelan (menyebar di seluruh lebar layar)
+        const pf = ss(8.5, 10, t),
+          hy = YTOP - YBOT;
+        if (pf > 0)
+          for (let q = 0; q < petN; q++) {
+            const p = PET[q],
+              u = (t * p.sp + p.o) % 1,
+              y = YTOP + 0.05 - u * (hy + 0.1),
+              x =
+                p.x * VX +
+                p.sw * Math.sin(p.f * t + p.ph) +
+                0.02 * Math.sin(2.3 * p.f * t),
+              al = pf * p.a * ss(0, 0.06, u) * ss(1, 0.9, u);
+            plot(x, y, p.c, al);
+          }
+        for (let b = bursts.length - 1; b >= 0; b--) {
+          const B = bursts[b],
+            tt = t - B.t0;
+          if (tt > 4.1) {
+            bursts.splice(b, 1);
+            continue;
+          }
+          for (const d of B.d) {
+            const life = d.life;
+            if (tt > life) continue;
+            const x = d.x + d.vx * tt + 0.025 * Math.sin(2.6 * tt + d.ph),
+              y = d.y + d.vy * tt - 0.15 * tt * tt,
+              al = ss(0, 0.12, tt) * ss(life, life * 0.55, tt);
+            if (al < 0.05) continue;
+            plot(x, y, d.c, al);
+          }
+        }
+      }
+
+      // ---------- hati gaya ASCII ----------
+      const love = [];
+      const HPAT = [
+        [".X.X.", "XXXXX", ".XXX.", "..X.."],
+        [".XX.XX.", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..."],
+        [
+          "..XXX...XXX..",
+          ".XXXXX.XXXXX.",
+          "XXXXXXXXXXXXX",
+          "XXXXXXXXXXXXX",
+          ".XXXXXXXXXXX.",
+          "..XXXXXXXXX..",
+          "...XXXXXXX...",
+          "....XXXXX....",
+          ".....XXX.....",
+          "......X......",
+        ],
+      ].map((rows) => {
+        const o = [];
+        rows.forEach((row, y) => {
+          for (let x = 0; x < row.length; x++)
+            if (row[x] === "X")
+              o.push([
+                x - (row.length >> 1),
+                y - (rows.length >> 1),
+                1 - 0.3 * (y / (rows.length - 1)),
+              ]);
+        });
+        return o;
+      });
+      function drawHeart(col0, row0, sz, c, al) {
+        for (const [dx, dy, w] of HPAT[sz]) {
+          const cc = col0 + dx,
+            rr = row0 + dy;
+          if (cc < 0 || cc >= COLS || rr < 0 || rr >= ROWS) continue;
+          const q = rr * COLS + cc,
+            a = (MASK[q] ? al * 0.15 : al) * w,
+            r = c[0] * a,
+            g = c[1] * a,
+            b = c[2] * a;
+          if (lum(r, g, b) > lum(COL[q * 3], COL[q * 3 + 1], COL[q * 3 + 2])) {
+            COL[q * 3] = Math.max(COL[q * 3], r);
+            COL[q * 3 + 1] = Math.max(COL[q * 3 + 1], g);
+            COL[q * 3 + 2] = Math.max(COL[q * 3 + 2], b);
+            KIND[q] = 4;
+          }
+        }
+      }
+      function spawnHearts(x, y, n, r = 0.12) {
+        const t = now();
+        for (let k = 0; k < n; k++)
+          love.push({
+            t0: t,
+            x: x + NRM(r * 0.5),
+            y: y + NRM(r * 0.3),
+            vx: NRM(0.08),
+            vy: U(0.12, 0.3),
+            sz: [0, 1, 1, 2][Math.floor(Math.random() * 4)],
+            c: HCOL[Math.floor(Math.random() * 4)],
+            life: U(2.2, 3.4),
+            ph: U(0, TAU),
+          });
+      }
+      function hearts(t) {
+        const hb =
+            t > INTRO ? 0.09 * Math.exp(-5 * (((t - INTRO) % 1.4) / 1.4)) : 0,
+          beat = 1 + 2.5 * hb;
+        if (t > 9) {
+          const pf = ss(9, 10.5, t);
+          for (const h of HEARTS) {
+            const u = (t * h.sp + h.o) % 1,
+              y = PH * (1.06 - u * 1.12),
+              x = h.x * PW + Math.sin(t * h.f + h.ph) * PW * 0.025,
+              al = pf * h.a * ss(0, 0.1, u) * ss(1, 0.75, u) * beat;
+            if (al > 0.04)
+              drawHeart(Math.floor(x / CW), Math.floor(y / CH), h.sz, h.c, al);
+          }
+        }
+        for (let i = love.length - 1; i >= 0; i--) {
+          const h = love[i],
+            tt = t - h.t0;
+          if (tt > h.life) {
+            love.splice(i, 1);
+            continue;
+          }
+          if (tt < 0) continue;
+          const x = h.x + h.vx * tt + 0.02 * Math.sin(3 * tt + h.ph),
+            y = h.y + h.vy * tt,
+            al = ss(0, 0.15, tt) * ss(h.life, h.life * 0.6, tt) * beat;
+          if (al > 0.04)
+            drawHeart(
+              Math.floor((PW / 2 + x * SC) / CW),
+              Math.floor((PH / 2 - (y - YO) * SC) / CH),
+              h.sz,
+              h.c,
+              al,
+            );
+        }
+      }
+
+      // ---------- taman & fokus mawar (v2) ----------
+      // Semua efek di sini digambar DI SEKITAR / DI BELAKANG mawar (sel yang
+      // tertutup mawar dilewati), jadi mawar tetap jadi pusat perhatian.
+      let MEAD = null,
+        meadKey = "";
+      const MCOL = [
+        [255, 255, 250],
+        [255, 214, 232],
+        [200, 180, 255],
+        [255, 236, 150],
+        [170, 215, 255],
+      ];
+      function buildMeadow() {
+        const r = rng(31),
+          out = [],
+          n = clamp(Math.round(COLS / 11), 7, 16);
+        let guard = 0;
+        while (out.length < n && guard++ < 400) {
+          const x = U(-0.96, 0.96, r) * VX;
+          if (x > -0.14 && x < 0.28) continue; // jangan menutupi batang buket
+          out.push({
+            x,
+            h: U(0.07, 0.27, r),
+            ph: U(0, TAU, r),
+            t0: U(8.6, 12, r),
+            col: MCOL[Math.floor(r() * MCOL.length)],
+            kind: r() < 0.6 ? 0 : 1,
+            sz: U(0.02, 0.034, r),
+            leaf: r() < 0.7,
+          });
+        }
+        return out;
+      }
+      // bunga liar pastel di dasar taman (daisy & lonceng kecil)
+      function meadow(t) {
+        const key = COLS + "x" + ROWS;
+        if (key !== meadKey) {
+          meadKey = key;
+          MEAD = buildMeadow();
+        }
+        for (const f of MEAD) {
+          const g = ss(f.t0, f.t0 + 2.2, t);
+          if (g <= 0) continue;
+          const H = f.h * g,
+            nc = Math.max(2, Math.round((H * SC) / CH));
+          let tx = f.x,
+            ty = YBOT;
+          for (let j = 0; j <= nc; j++) {
+            const s = j / nc;
+            tx = f.x + 0.014 * Math.sin(1.1 * t + f.ph) * s * s;
+            ty = YBOT + 0.002 + (j * CH) / SC;
+            gdot(tx, ty, (0.35 + 0.5 * s) * g, false);
+            if (f.leaf && j === Math.floor(nc * 0.45)) {
+              gdot(tx + 0.012, ty, 0.8 * g, true);
+              gdot(tx + 0.024, ty + (CH / SC) * 0.5, 0.6 * g, false);
+            }
+          }
+          if (g < 0.5) continue;
+          const hy = ty + 0.004,
+            al = ss(0.5, 1, g);
+          if (f.kind === 0) {
+            shape(tx, hy, f.sz * 1.1, 0.3 * t + f.ph, al, (u, v) => {
+              const rr = Math.hypot(u, v) / f.sz,
+                a = Math.atan2(v, u);
+              if (rr < 0.34) return [255, 200, 60, 1, 1];
+              const pet = 0.55 + 0.45 * Math.abs(Math.cos(3 * a));
+              return rr < 0.45 + 0.55 * pet
+                ? [f.col[0], f.col[1], f.col[2], 1 - 0.25 * rr, 1]
+                : null;
+            });
+          } else {
+            ell(tx, hy, f.sz * 0.7, f.sz * 0.95, f.col, al);
+            ell(tx, hy - f.sz * 0.9, f.sz * 0.35, f.sz * 0.3, f.col, al * 0.85);
+          }
+        }
+      }
+      // kilau mengorbit mawar + gelombang denyut jantung (hanya di sel kosong)
+      function halo(t) {
+        if (t < 9.5 || !hits.length) return;
+        const f = ss(9.5, 11.5, t),
+          ph = ((t - INTRO) % 1.4) / 1.4;
+        hits.forEach((h, idx) => {
+          const main = h[0] === 0,
+            cx = h[1],
+            cy = h[2],
+            r = h[3],
+            n = main ? 18 : 8,
+            dir = idx % 2 ? -1 : 1;
+          for (let k = 0; k < n; k++) {
+            const a = t * (main ? 0.55 : 0.4) * dir + (k * TAU) / n;
+            for (let j = 0; j < 6; j++) {
+              const aj = a - j * 0.07 * dir,
+                rr = r * (1.22 + 0.06 * Math.sin(2 * aj + t));
+              tiny(
+                cellOf(cx + rr * Math.cos(aj), cy + rr * 0.85 * Math.sin(aj)),
+                f * (1 - j / 6) * (0.45 + 0.35 * Math.sin(3 * t + k)),
+              );
+            }
+          }
+          if (main) {
+            const rr = r * (1.05 + 0.75 * ph),
+              al = f * (1 - ph) ** 1.5 * 0.5;
+            for (let k = 0; k < 64; k++) {
+              const a = (k * TAU) / 64;
+              tiny(
+                cellOf(cx + rr * Math.cos(a), cy + rr * 0.9 * Math.sin(a)),
+                al,
+              );
+            }
+          }
+        });
+      }
+      // cahaya merah lembut di belakang mawar (dipanggil dari paint)
+      function backlight(t) {
+        if (!hits.length) return;
+        const hb =
+            t > INTRO ? 0.09 * Math.exp(-5 * (((t - INTRO) % 1.4) / 1.4)) : 0,
+          f = ss(3, 9, t);
+        for (const h of hits) {
+          const main = h[0] === 0,
+            px = PW / 2 + h[1] * SC,
+            py = PH / 2 - (h[2] - YO) * SC,
+            rad = h[3] * SC * (main ? 2.6 : 1.9),
+            a = (main ? 0.2 : 0.11) * f * (1 + 3 * hb),
+            g = ctx.createRadialGradient(px, py, rad * 0.15, px, py, rad);
+          g.addColorStop(0, `rgba(255,50,95,${a})`);
+          g.addColorStop(1, "rgba(255,50,95,0)");
+          ctx.fillStyle = g;
+          ctx.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+        }
+      }
+      // pinggir layar sedikit digelapkan supaya mata tertuju ke tengah
+      function vignette() {
+        const cx = PW / 2,
+          cy = PH * 0.46,
+          g = ctx.createRadialGradient(
+            cx,
+            cy,
+            Math.min(PW, PH) * 0.35,
+            cx,
+            cy,
+            Math.hypot(PW, PH) * 0.58,
+          );
+        g.addColorStop(0, "rgba(4,2,3,0)");
+        g.addColorStop(1, "rgba(4,2,3,0.34)");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, PW, PH);
+      }
+
+      // ---------- gambar ----------
+      const cv = document.getElementById("c"),
+        ctx = cv.getContext("2d");
+      const mk = (w, h) => {
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, w);
+        c.height = Math.max(1, h);
+        return c;
+      };
+      let gl, gx, img, E, ex, eimg, E1, E2, E3, atlas, HEARTS;
+      let touched = false,
+        hintA = 0;
+      const HCOL = [
+        [255, 150, 185],
+        [255, 125, 165],
+        [255, 195, 212],
+        [255, 100, 150],
+      ];
+      const chars = [...new Set(" " + RAMPS.join(""))].sort();
+      function paint(t) {
+        const d = img.data,
+          e = eimg.data;
+        d.fill(0);
+        for (let r = 0; r < ROWS; r++)
+          for (let c = 0; c < COLS; c++) {
+            const i = r * COLS + c,
+              R = COL[i * 3],
+              G2 = COL[i * 3 + 1],
+              B = COL[i * 3 + 2],
+              lu = lum(R, G2, B),
+              k = KIND[i];
+            const ne = 0.45,
+              em = KG[k],
+              lm = lu / 255;
+            e[i * 4] = clamp((R * (1 - ne) + 255 * lm * ne) * em, 0, 255);
+            e[i * 4 + 1] = clamp((G2 * (1 - ne) + 50 * lm * ne) * em, 0, 255);
+            e[i * 4 + 2] = clamp((B * (1 - ne) + 90 * lm * ne) * em, 0, 255);
+            e[i * 4 + 3] = 255;
+            if (lu < 7) continue;
+            const rp = RAMPS[k],
+              ch = rp[Math.floor(clamp(lm, 0, 0.999) * rp.length)],
+              at = atlas[ch];
+            for (let py = 0; py < CH; py++) {
+              let o = ((r * CH + py) * PW + c * CW) * 4;
+              for (let px = 0; px < CW; px++, o += 4) {
+                const a = at[py * CW + px];
+                d[o] = R * a;
+                d[o + 1] = G2 * a;
+                d[o + 2] = B * a;
+                d[o + 3] = 255;
+              }
+            }
+          }
+        gx.putImageData(img, 0, 0);
+        ex.putImageData(eimg, 0, 0);
+        E1.getContext("2d").drawImage(E, 0, 0, E1.width, E1.height);
+        E2.getContext("2d").drawImage(E1, 0, 0, E2.width, E2.height);
+        E3.getContext("2d").drawImage(E2, 0, 0, E3.width, E3.height);
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = "#040203";
+        ctx.fillRect(0, 0, PW, PH);
+        ctx.imageSmoothingEnabled = true;
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = 0.13;
+        ctx.drawImage(E1, 0, 0, PW, PH);
+        ctx.globalAlpha = 0.18;
+        ctx.drawImage(E2, 0, 0, PW, PH);
+        ctx.globalAlpha = 0.24;
+        ctx.drawImage(E3, 0, 0, PW, PH);
+        ctx.globalAlpha = 1;
+        backlight(t);
+        ctx.globalCompositeOperation = "lighten";
+        ctx.drawImage(gl, 0, 0);
+        ctx.globalCompositeOperation = "source-over";
+        vignette();
+        const fs = clamp(Math.round(SC * 0.037), 14, 36);
+        // pesan mengetik
+        ctx.font = `bold ${fs}px ui-monospace,Menlo,Consolas,monospace`;
+        ctx.textBaseline = "top";
+        ctx.textAlign = "center";
+        let cnt = Math.floor(Math.max(t - 7, 0) * 14),
+          lines = [],
+          ln = "";
+        for (const w of MESSAGE.split(" ")) {
+          const tr2 = ln ? ln + " " + w : w;
+          if (ln && ctx.measureText(tr2).width > PW * 0.84) {
+            lines.push(ln);
+            ln = w;
+          } else ln = tr2;
+        }
+        lines.push(ln);
+        let y = PH * 0.07;
+        const done = t > 7 + (MESSAGE.length + 2) / 14,
+          tp = done ? 0.5 + 0.5 * Math.sin(t * 2.2) : 0.5;
+        for (const l of lines) {
+          const part = l.slice(0, Math.max(cnt, 0));
+          cnt -= l.length + 1;
+          if (part) {
+            ctx.fillStyle = "#040203";
+            ctx.fillText(part, PW / 2 + 2, y + 2);
+            ctx.shadowColor = "#ff4678";
+            ctx.shadowBlur = 12 + 14 * tp;
+            ctx.fillStyle = "#ffeef4";
+            ctx.fillText(part, PW / 2, y);
+            ctx.fillText(part, PW / 2, y);
+            ctx.shadowBlur = 0;
+          }
+          y += fs * 1.3;
+        }
+        // petunjuk "tap bunganya"
+        hintA += ((touched ? 0 : 1) - hintA) * 0.06;
+        const ha = hintA * ss(12, 13.5, t) * (0.55 + 0.35 * Math.sin(t * 3));
+        if (ha > 0.02) {
+          ctx.globalAlpha = ha;
+          ctx.font = `${Math.round(fs * 0.62)}px ui-monospace,Menlo,Consolas,monospace`;
+          ctx.fillStyle = "#ffc2d4";
+          ctx.shadowColor = "#ff4678";
+          ctx.shadowBlur = 10;
+          ctx.fillText(HINT, PW / 2, PH - fs * 2.4);
+          ctx.shadowBlur = 0;
+          ctx.globalAlpha = 1;
+        }
+        const us = clamp(Math.round(SC * 0.022), 12, 20);
+        ctx.textAlign = "left";
+        ctx.font = `bold ${us}px ui-monospace,Menlo,Consolas,monospace`;
+        ctx.fillStyle = "#e6e6e6";
+        ctx.fillText(USERNAME, us * 1.4, PH - us * 2.4);
+      }
+
+      // ---------- interaksi ----------
+      const toWorld = (e) => {
+        const rc = cv.getBoundingClientRect(),
+          fx = (e.clientX - rc.left) / rc.width,
+          fy = (e.clientY - rc.top) / rc.height;
+        return [(fx * PW - PW / 2) / SC, (PH / 2 - fy * PH) / SC + YO];
+      };
+      function burst(best, count = 36) {
+        const t = now();
+        pulse[best[0]] = t;
+        const ds = [];
+        for (let k = 0; k < count; k++) {
+          const an = U(0, TAU),
+            rd = best[3] * 0.7 * Math.sqrt(Math.random()),
+            tn = PCOL[Math.floor(Math.random() * 4)];
+          ds.push({
+            x: best[1] + rd * Math.cos(an),
+            y: best[2] + 0.8 * rd * Math.sin(an),
+            vx: NRM(0.1) + 0.15 * Math.cos(an),
+            vy: U(0.05, 0.3),
+            c: tn,
+            life: U(2.4, 4),
+            ph: U(0, TAU),
+          });
+        }
+        bursts.push({ t0: t, d: ds });
+        spawnHearts(best[1], best[2], Math.round(count / 5));
+      }
+      cv.addEventListener("pointerdown", (e) => {
+        touched = true;
+        const [px, py] = toWorld(e);
+        let best = null,
+          bd = 1;
+        for (const h of hits) {
+          const d = Math.hypot(px - h[1], py - h[2]) / h[3];
+          if (d < bd) {
+            bd = d;
+            best = h;
+          }
+        }
+        if (best) burst(best);
+        else {
+          // tap di ruang kosong: hujan kelopak kecil
+          const t = now(),
+            ds = [];
+          for (let k = 0; k < 14; k++) {
+            const an = U(0, TAU);
+            ds.push({
+              x: px,
+              y: py,
+              vx: 0.22 * Math.cos(an) * U(0.3, 1),
+              vy: 0.22 * Math.sin(an) * U(0.3, 1) + 0.1,
+              c: PCOL[Math.floor(Math.random() * 4)],
+              life: U(1.2, 2.2),
+              ph: U(0, TAU),
+            });
+          }
+          bursts.push({ t0: t, d: ds });
+          spawnHearts(px, py, 2, 0.05);
+        }
+      });
+      let lastTrail = 0;
+      cv.addEventListener("pointermove", (e) => {
+        const t = now();
+        if (t < 9 || t - lastTrail < 0.07) return;
+        lastTrail = t;
+        const [px, py] = toWorld(e),
+          ds = [];
+        for (let k = 0; k < 3; k++)
+          ds.push({
+            x: px + NRM(0.01),
+            y: py + NRM(0.01),
+            vx: NRM(0.03),
+            vy: U(-0.02, 0.06),
+            c: PCOL[Math.floor(Math.random() * 4)],
+            life: U(0.9, 1.6),
+            ph: U(0, TAU),
+          });
+        bursts.push({ t0: t, d: ds });
+      });
+      let T0 = performance.now(),
+        nextAuto = 11,
+        slow = 0;
+      const now = () => (performance.now() - T0) / 1000;
+      let last = 0;
+      function loop(ms) {
+        requestAnimationFrame(loop);
+        if (ms - last < 33) return;
+        last = ms;
+        const t = now();
+        if (AUTO_BURST && t > nextAuto && hits.length) {
+          burst(hits[Math.floor(Math.random() * hits.length)], 22);
+          nextAuto = t + U(3.5, 6.5);
+        }
+        const a = performance.now();
+        render(t);
+        hearts(t);
+        meadow(t);
+        halo(t);
+        paint(t);
+        const dt = performance.now() - a;
+        if (dt > 40) slow++;
+        else if (slow > 0) slow--;
+        if (slow > 60 && !satOff) {
+          satOff = true;
+          layoutSats();
+          buildSmoke();
+        }
+      }
+      requestAnimationFrame(loop);
+
+      // ---------- ukuran dinamis ----------
+      function setup() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2),
+          w = Math.max(200, innerWidth * dpr),
+          h = Math.max(200, innerHeight * dpr),
+          sc0 = Math.min(w, h / (HALF * 2));
+        CW = Math.max(
+          5,
+          Math.ceil(0.0085 * sc0),
+          Math.ceil(Math.sqrt((w * h) / 34000 / 1.333)),
+        );
+        CH = Math.round(CW * 1.333);
+        COLS = Math.floor(w / CW);
+        ROWS = Math.floor(h / CH);
+        PW = COLS * CW;
+        PH = ROWS * CH;
+        N = COLS * ROWS;
+        SC = Math.min(PW, PH / (HALF * 2));
+        CELLA = (CW / SC) * (CH / SC);
+        // geometri area terlihat
+        VX = PW / (2 * SC);
+        VY = PH / (2 * SC);
+        YO = Math.max(0, VY - HALF);
+        YTOP = 2 * VY - HALF;
+        YBOT = -HALF;
+        layoutSats();
+        petN = Math.min(
+          PET.length,
+          Math.round(PETALS * clamp(VX / 0.5, 1, 2.2)),
+        );
+        starN = clamp(Math.round((PW * PH) / 9000), 60, STARS.length);
+        buildGarden();
+        const hn = clamp(Math.round((PW * PH) / 90000), 8, 28),
+          hr = rng(123);
+        HEARTS = Array.from({ length: hn }, () => {
+          const z = U(0.7, 1.8, hr);
+          return {
+            x: hr(),
+            sp: U(0.03, 0.07, hr),
+            o: hr(),
+            sz: z < 1.05 ? 0 : z < 1.45 ? 1 : 2,
+            f: U(0.6, 1.5, hr),
+            ph: U(0, TAU, hr),
+            a: U(0.35, 0.85, hr),
+            c: HCOL[Math.floor(hr() * 4)],
+          };
+        });
+        L = new Float32Array(N * 3);
+        GR = new Float32Array(N * 4);
+        COL = new Float32Array(N * 3);
+        KIND = new Uint8Array(N);
+        MASK = new Uint8Array(N);
+        FRONT = new Float32Array(N);
+        SM = {};
+        for (const k of ["n0", "n1", "q1", "q2", "r0", "r1", "st", "dl"])
+          SM[k] = new Float32Array(N);
+        SM.col = new Float32Array(N * 3);
+        SM.cr = new Float32Array(N * 3);
+        for (const R of roses) {
+          R.paint = new Float32Array(R.n * 3);
+          for (let k = 0; k < R.n * 3; k++)
+            R.paint[k] = (R.col[k] * R.pa[(k / 3) | 0]) / CELLA;
+        }
+        GPT = new Float32Array(GN * 3);
+        for (let k = 0; k < GN * 3; k++)
+          GPT[k] = (GC[k] * GAR[(k / 3) | 0]) / CELLA;
+        buildSmoke();
+        cv.width = PW;
+        cv.height = PH;
+        gl = mk(PW, PH);
+        gx = gl.getContext("2d");
+        img = gx.createImageData(PW, PH);
+        E = mk(COLS, ROWS);
+        ex = E.getContext("2d");
+        eimg = ex.createImageData(COLS, ROWS);
+        E1 = mk(COLS >> 1, ROWS >> 1);
+        E2 = mk(COLS >> 2, ROWS >> 2);
+        E3 = mk(COLS >> 3, ROWS >> 3);
+        atlas = {};
+        const c = mk(CW, CH),
+          x = c.getContext("2d", { willReadFrequently: true });
+        for (const ch of chars) {
+          x.fillStyle = "#000";
+          x.fillRect(0, 0, CW, CH);
+          x.fillStyle = "#fff";
+          x.font = "bold " + CH + "px ui-monospace,Menlo,Consolas,monospace";
+          x.textBaseline = "middle";
+          x.fillText(ch, 0, CH / 2 + 0.5);
+          const d = x.getImageData(0, 0, CW, CH).data,
+            a = new Float32Array(CW * CH),
+            f = ch === " " ? 0 : 0.45;
+          for (let i = 0; i < CW * CH; i++)
+            a[i] = f + ((1 - f) * d[i * 4]) / 255;
+          atlas[ch] = a;
+        }
+      }
+      let rt;
+      addEventListener("resize", () => {
+        clearTimeout(rt);
+        rt = setTimeout(setup, 250);
+      });
+      addEventListener("orientationchange", () => {
+        clearTimeout(rt);
+        rt = setTimeout(setup, 400);
+      });
+      setup();
+    </script>
+  </body>
+</html>

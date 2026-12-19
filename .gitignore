@@ -1,0 +1,4 @@
+.DS_Store
+.venv/
+*.bak_*
+patch_*.py
